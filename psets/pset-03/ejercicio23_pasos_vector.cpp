@@ -28,3 +28,81 @@
 // Promedio: 9812.38
 // Dias con meta: 5
 // Mejor racha: 2
+#include <iostream>
+#include <vector>
+
+class HistorialDePasos {
+private:
+    std::vector<int> pasos;
+public:
+    bool registrar(int cantidad) {
+        if (cantidad < 0) {
+            return false;
+        }
+        pasos.push_back(cantidad);
+        return true;
+    }
+
+    int dias() {
+        return static_cast<int>(pasos.size());
+    }
+
+    double promedio() {
+        if (pasos.empty()) {
+            return 0.0;
+        }
+        long long suma = 0;
+        for (int p : pasos) {
+            suma += p;
+        }
+        return static_cast<double>(suma) / pasos.size();
+    }
+
+    int diasSobreMeta(int meta) {
+        int contador = 0;
+        for (int p : pasos) {
+            if (p >= meta) {
+                contador++;
+            }
+        }
+        return contador;
+    }
+
+    int mejorRacha(int meta) {
+        int rachaActual = 0;
+        int maximaRacha = 0;
+        for (int p : pasos) {
+            if (p >= meta) {
+                rachaActual++;
+                if (rachaActual > maximaRacha) {
+                    maximaRacha = rachaActual;
+                }
+            } else {
+                rachaActual = 0;
+            }
+        }
+        return maximaRacha;
+    }
+};
+
+int main() {
+    HistorialDePasos historial;
+
+    historial.registrar(8000);
+    historial.registrar(12000);
+    historial.registrar(10500);
+    bool registroNegativo = historial.registrar(-50);
+    historial.registrar(4000);
+    historial.registrar(11000);
+    historial.registrar(13000);
+    historial.registrar(9999);
+    historial.registrar(10000);
+
+    std::cout << "Registrar -50: " << registroNegativo << std::endl;
+    std::cout << "Dias registrados: " << historial.dias() << std::endl;
+    std::cout << "Promedio: " << historial.promedio() << std::endl;
+    std::cout << "Dias con meta: " << historial.diasSobreMeta(10000) << std::endl;
+    std::cout << "Mejor racha: " << historial.mejorRacha(10000) << std::endl;
+
+    return 0;
+}
