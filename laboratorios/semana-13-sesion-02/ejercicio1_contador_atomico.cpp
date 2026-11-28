@@ -26,8 +26,11 @@ class ContadorDeVisitas {
         }
 
         void registrar() {
+<<<<<<< HEAD
             // TODO 2: con total atomico, cambia esta linea por una sola operacion
             // atomica: total++ (o total.fetch_add(1)).
+=======
+>>>>>>> upstream/master
             total++;
         }
 
