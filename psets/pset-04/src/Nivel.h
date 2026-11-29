@@ -6,6 +6,7 @@
 #include <utility>
 #include <vector>
 #include "Enemigo.h"
+#include "FabricaEnemigos.h"
 #include "Grilla.h"
 #include "Vector2D.h"
 
@@ -13,7 +14,7 @@ class Nivel {
 public:
     static constexpr int ANCHO = 60;
     static constexpr int MAX_FILAS = 18;
-    static constexpr char CARACTER_EXTRA = 'P';
+    static constexpr char CARACTER_EXTRA = fabrica_enemigos::CARACTER_OSCILADOR;
 
     explicit Nivel(const std::vector<std::string>& filas)
         : filas_(filas), bunkers_(ANCHO, MAX_FILAS) {
@@ -33,7 +34,7 @@ public:
                 }
                 if (c == '#') {
                     bunkers_.at(x, y) = 3;
-                } else if (c == 'W' || c == 'M' || c == 'N' || c == CARACTER_EXTRA) {
+                } else if (fabrica_enemigos::es_tipo_conocido(c)) {
                     enemigos_iniciales_.push_back(std::make_pair(c, Vector2D{x, y}));
                 } else {
                     throw std::invalid_argument("caracter desconocido en el nivel");

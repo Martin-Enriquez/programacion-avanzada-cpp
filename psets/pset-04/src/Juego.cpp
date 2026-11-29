@@ -1,5 +1,7 @@
 #include "Juego.h"
 
+#include "FabricaEnemigos.h"
+
 #include <algorithm>
 #include <numeric>
 #include <sstream>
@@ -23,21 +25,6 @@ char simbolo_bunker(int resistencia) noexcept {
         return '.';
     }
     return ' ';
-}
-
-std::unique_ptr<Enemigo> crear_enemigo(char tipo, Vector2D pos) {
-    switch (tipo) {
-        case 'W':
-            return std::make_unique<EnemigoRaso>(pos);
-        case 'M':
-            return std::make_unique<EnemigoZigzag>(pos);
-        case 'N':
-            return std::make_unique<Nodriza>(pos);
-        case Nivel::CARACTER_EXTRA:
-            return std::make_unique<Oscilador>(pos);
-        default:
-            throw std::invalid_argument("tipo de enemigo desconocido");
-    }
 }
 
 }  // namespace
@@ -79,7 +66,7 @@ void Juego::cargar_oleada(std::size_t indice, bool reiniciar_jugador) {
 
     enemigos_.clear();
     for (const auto& par : nivel.enemigos_iniciales()) {
-        enemigos_.push_back(crear_enemigo(par.first, par.second));
+        enemigos_.push_back(fabrica_enemigos::crear(par.first, par.second));
     }
 
     proyectiles_.clear();

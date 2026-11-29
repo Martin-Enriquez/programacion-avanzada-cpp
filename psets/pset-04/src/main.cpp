@@ -1,102 +1,127 @@
 #include <atomic>
 #include <iostream>
+#include <optional>
 #include <string>
 #include <thread>
-#include <vector>
 
 #include "ColaDeComandos.h"
+#include "Estadisticas.h"
 #include "Juego.h"
-#include "Nivel.h"
+#include "Oleadas.h"
 #include "terminal.h"
 
 namespace {
 
-class GuardiaTerminalCruda {
+// RAII: el constructor activa el modo crudo y el destructor restaura la
+// terminal, tambien cuando una excepcion atraviesa el bloque donde vive.
+class ModoTerminal {
 public:
-    GuardiaTerminalCruda() {
-        activarModoCrudo();
-    }
-    ~GuardiaTerminalCruda() {
-        restaurarTerminal();
-    }
+    ModoTerminal() { activarModoCrudo(); }
+    ~ModoTerminal() { restaurarTerminal(); }
 
-    GuardiaTerminalCruda(const GuardiaTerminalCruda&) = delete;
-    GuardiaTerminalCruda& operator=(const GuardiaTerminalCruda&) = delete;
+    ModoTerminal(const ModoTerminal&) = delete;
+    ModoTerminal& operator=(const ModoTerminal&) = delete;
 };
 
-std::vector<Nivel> crear_niveles_juego() {
-    std::vector<std::string> oleada1(Nivel::MAX_FILAS, std::string(Nivel::ANCHO, ' '));
-    for (int col = 10; col <= 48; col += 6) {
-        oleada1[1][static_cast<std::size_t>(col)] = 'W';
-        oleada1[3][static_cast<std::size_t>(col)] = 'M';
-    }
-    oleada1[5][15] = Nivel::CARACTER_EXTRA;
-    oleada1[5][35] = Nivel::CARACTER_EXTRA;
-    oleada1[0][29] = 'N';
+// Hilo del teclado. Su destructor avisa con el atomic<bool> y hace join(),
+// asi el join ocurre en todos los caminos: fin normal, excepcion del ciclo
+// del juego o excepcion al construir el Juego.
+class HiloTeclado {
+public:
+    explicit HiloTeclado(ColaDeComandos& cola)
+        : cola_(cola), hilo_(&HiloTeclado::bucle, this) {}
 
-    for (int b = 12; b <= 46; b += 16) {
-        oleada1[15][static_cast<std::size_t>(b)] = '#';
-        oleada1[15][static_cast<std::size_t>(b + 1)] = '#';
-        oleada1[16][static_cast<std::size_t>(b)] = '#';
-        oleada1[16][static_cast<std::size_t>(b + 1)] = '#';
-    }
+    ~HiloTeclado() { detener(); }
 
-    std::vector<std::string> oleada2(Nivel::MAX_FILAS, std::string(Nivel::ANCHO, ' '));
-    for (int col = 8; col <= 50; col += 6) {
-        oleada2[1][static_cast<std::size_t>(col)] = 'M';
-        oleada2[3][static_cast<std::size_t>(col)] = Nivel::CARACTER_EXTRA;
-    }
-    oleada2[0][18] = 'N';
-    oleada2[0][40] = 'N';
+    HiloTeclado(const HiloTeclado&) = delete;
+    HiloTeclado& operator=(const HiloTeclado&) = delete;
 
-    for (int b = 14; b <= 44; b += 15) {
-        oleada2[16][static_cast<std::size_t>(b)] = '#';
-        oleada2[16][static_cast<std::size_t>(b + 1)] = '#';
+    void detener() {
+        ejecutando_.store(false);
+        if (hilo_.joinable()) {
+            hilo_.join();
+        }
     }
 
-    std::vector<Nivel> niveles;
-    niveles.push_back(Nivel(oleada1));
-    niveles.push_back(Nivel(oleada2));
-    return niveles;
+private:
+    void bucle() {
+        while (ejecutando_.load()) {
+            std::optional<char> tecla = leerTecla(25);
+            if (tecla.has_value()) {
+                cola_.push(*tecla);
+            }
+        }
+    }
+
+    ColaDeComandos& cola_;
+    std::atomic<bool> ejecutando_{true};
+    std::thread hilo_;  // el ultimo miembro: arranca cuando todo lo demas existe
+};
+
+// irAlInicio() no borra: sin esto quedan restos de lineas mas largas del
+// cuadro anterior. Borra el resto de cada linea y lo que sobre de pantalla.
+std::string con_borrado_de_resto(const std::string& texto) {
+    std::string salida;
+    salida.reserve(texto.size() + 128);
+    for (char c : texto) {
+        if (c == '\n') {
+            salida += "\033[K";
+        }
+        salida += c;
+    }
+    salida += "\033[K\033[J";
+    return salida;
+}
+
+void imprimir_resumen(const EstadisticasCuadros& tiempos, std::optional<int> mejor) {
+    std::cout << "Cuadros: " << tiempos.cuadros() << "\n"
+              << "Promedio por cuadro: " << tiempos.promedio() << " us\n"
+              << "Peor cuadro: " << tiempos.peor().value_or(0) << " us\n"
+              << "Cuadros sobre 16,7 ms: " << tiempos.sobre(16700) << "\n";
+    if (mejor.has_value()) {
+        std::cout << "Mejor puntaje: " << *mejor << "\n";
+    } else {
+        std::cout << "Mejor puntaje: ninguna partida terminada\n";
+    }
 }
 
 }  // namespace
 
 int main() {
+    EstadisticasCuadros tiempos;
+    std::optional<int> mejor;
+
     try {
-        GuardiaTerminalCruda guardia_terminal;
+        // Orden de declaracion = inverso del orden de destruccion: primero se
+        // detiene el hilo del teclado y despues se restaura la terminal.
+        ModoTerminal modo;
         ColaDeComandos cola;
-        std::atomic<bool> ejecutando{true};
+        HiloTeclado teclado(cola);
+        Juego juego(oleadas::crear_oleadas());
 
-        std::thread hilo_teclado([&cola, &ejecutando]() {
-            while (ejecutando.load()) {
-                auto tecla = leerTecla(25);
-                if (tecla.has_value()) {
-                    cola.push(*tecla);
-                }
-            }
-        });
-
-        Juego juego(crear_niveles_juego());
-        juego.renderizar_grilla();
-
+        limpiarPantalla();
         while (!juego.debe_salir()) {
+            const long long inicio = microsegundos();
+
             for (char tecla : cola.drenar()) {
                 juego.aplicar_tecla(tecla);
             }
             juego.avanzar_cuadro();
 
             irAlInicio();
-            std::cout << juego.renderizar_texto() << std::flush;
+            std::cout << con_borrado_de_resto(juego.renderizar_texto()) << std::flush;
+
+            tiempos.registrar(microsegundos() - inicio);
             esperarMilisegundos(50);
         }
-
-        ejecutando.store(false);
-        hilo_teclado.join();
+        mejor = juego.mejor_puntaje();
     } catch (const std::exception& ex) {
+        // Ya se unio el hilo y se restauro la terminal al salir del bloque try.
         std::cerr << "Error: " << ex.what() << "\n";
         return 1;
     }
 
+    // Ya con la terminal restaurada.
+    imprimir_resumen(tiempos, mejor);
     return 0;
 }
